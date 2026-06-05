@@ -12,7 +12,7 @@ Production-style DevSecOps platform on AWS:
 
 - **5 microservices** (Java/Spring Boot × 3, Go/Gin × 1, TypeScript/NestJS × 1) wired into a unified CI/CD pipeline.
 - **Pull-based GitOps** with ArgoCD — Jenkins has **zero** Kubernetes API permissions.
-- **12 ArgoCD Applications** under an App-of-Apps root, deployed in deterministic sync-wave order.
+- **13 ArgoCD Applications** under an App-of-Apps root, deployed in deterministic sync-wave order.
 - **Full observability stack** (Prometheus + Grafana + Loki + Promtail) managed declaratively from Git.
 - **Application-level RED metrics** (Rate / Errors / Duration) for all 5 services via ServiceMonitor.
 - **CI security scanning** with Trivy — both filesystem and container image scans on every commit.
@@ -95,7 +95,7 @@ This is the project hub. Source code, manifests, and infrastructure are split ac
                               │
                               ▼
 [6] Jenkins Agent: clone retail-store-gitops, sed-update image tag in
-                   apps/<service>/deployment.yml, git commit + push
+                   apps/<service>/values.yaml, git commit + push
                               │
                               ▼
 [7] ArgoCD detects new commit (polls every 3 min)
@@ -133,7 +133,8 @@ A single root ArgoCD Application bootstraps the entire platform. Sync-wave annot
 |  5  | `platform-loki` | Log aggregation (SingleBinary) |
 | 10  | `platform-promtail` | Log shipper (DaemonSet) |
 | 15  | `platform-dashboards` | 4 community + 3 custom dashboards |
-|  *  | `retail-store-*` (×5) | Microservices |
+| -10 | `retail-store-namespace` | Create `retail-store` namespace |
+|  *  | `retail-store-*` (×5) | Microservices (Helm chart + per-service values, multi-source) |
 
 A fresh cluster reaches a fully-running state with **one** `kubectl apply -f argocd/root-application.yml`.
 
@@ -243,11 +244,13 @@ Each service has:
 ### `retail-store-gitops`
 
 ```
-├── apps/                          5 microservices
-│   └── <service>/
-│       ├── deployment.yml         (image tag updated by Jenkins)
-│       ├── service.yml            (named port "http")
-│       └── servicemonitor.yml     (Prometheus scrape config)
+├── charts/microservice/           Shared Helm chart for all 5 services
+│   ├── Chart.yaml
+│   ├── values.yaml                (chart defaults)
+│   └── templates/                 (deployment, service, servicemonitor)
+├── apps/                          Per-service config (diff vs chart defaults)
+│   ├── namespace/namespace.yml    (retail-store ns — own Application, wave -10)
+│   └── <service>/values.yaml      (image tag updated by Jenkins)
 ├── platform/monitoring/           Observability stack
 │   ├── namespace.yml
 │   ├── storageclass-gp3.yaml
@@ -255,7 +258,7 @@ Each service has:
 │   └── dashboards/                (Kustomize configMapGenerator)
 ├── argocd/
 │   ├── root-application.yml       (App-of-Apps root)
-│   ├── retail-store-*.yml         (×5 services)
+│   ├── retail-store-*.yml         (×5 services, multi-source + namespace App)
 │   └── platform-*.yml             (×6 platform components)
 └── scripts/bootstrap.sh           (one-shot fresh-cluster setup)
 ```
@@ -285,7 +288,7 @@ aws eks update-kubeconfig --name ecommerce-cluster --region ap-southeast-1
 cd ../../retail-store-gitops
 bash scripts/bootstrap.sh
 
-# 4. Verify (all 12 Applications Synced/Healthy)
+# 4. Verify (all 13 Applications Synced/Healthy)
 kubectl get applications -n argocd
 
 # 5. Configure Jenkins UI (one-time):
